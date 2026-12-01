@@ -510,3 +510,48 @@ input, select { background: var(--bg-dark); color: var(--text-main); border: 1px
     pointer-events: none;
     line-height: 1;
 }
+
+/* ==========================================
+   GRUPOS DE ATIVOS ("PASTINHAS")
+   ========================================== */
+.barra-grupos {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    margin: 0 0 12px 0; padding: 8px 10px; border-radius: 6px;
+    border: 1px dashed transparent; transition: 0.2s;
+}
+.btn-grupo {
+    background: rgba(251, 191, 36, 0.1); color: var(--gold);
+    border: 1px solid rgba(251, 191, 36, 0.5); border-radius: 6px;
+    padding: 6px 12px; font-weight: 600; font-size: 0.8rem; cursor: pointer; transition: 0.2s;
+}
+.btn-grupo:hover { background: var(--gold); color: #111827; }
+.dica-grupos { font-size: 0.75rem; color: var(--text-muted); }
+
+tr.linha-ativo { cursor: grab; }
+tr.linha-ativo.arrastando { opacity: 0.4; }
+
+tr.grupo-row td {
+    background: rgba(251, 191, 36, 0.07);
+    border-left: 3px solid var(--gold) !important;
+    padding: 10px 8px !important;
+}
+.grupo-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.grupo-titulo { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.grupo-seta { font-size: 0.7rem; color: var(--text-muted); width: 12px; display: inline-block; }
+.grupo-qtd { font-size: 0.75rem; color: var(--text-muted); font-weight: normal; }
+.grupo-resumo { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.grupo-total { color: var(--gold); }
+.grupo-perc { color: var(--text-muted); font-size: 0.85rem; }
+.btn-grupo-acao {
+    background: transparent; border: 1px solid var(--border-color); color: var(--text-muted);
+    border-radius: 4px; cursor: pointer; padding: 2px 6px; font-size: 0.8rem;
+}
+.btn-grupo-acao:hover { border-color: var(--gold); color: var(--gold); }
+
+tr.grupo-filho td { background: rgba(251, 191, 36, 0.025); }
+tr.grupo-filho td:first-child { padding-left: 30px !important; border-left: 3px solid rgba(251, 191, 36, 0.35) !important; }
+
+/* Enquanto arrasta: destaca onde dá para soltar */
+body.modo-arraste .barra-grupos { border-color: var(--border-color); }
+body.modo-arraste .barra-grupos .dica-grupos::after { content: "  ← solte aqui para tirar da pasta"; color: var(--gold); }
+.drop-alvo td, .barra-grupos.drop-alvo { outline: 2px dashed var(--gold); outline-offset: -2px; background: rgba(251, 191, 36, 0.15) !important; }

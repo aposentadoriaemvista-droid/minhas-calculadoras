@@ -488,6 +488,11 @@ function renderDashboard(estrategia, subclasses, detalhe) {
 
 aplicarMascaraVisibilidade();
 
+    // Ordena os ativos uma única vez (maior valor primeiro) para que os índices usados
+    // nos botões de excluir/editar e no arrastar fiquem iguais em todas as listas
+    Object.values(detalhe).forEach(d => d.assets.sort((a, b) => b.valor - a.valor));
+    aplicarMemoriaGrupos(detalhe);
+
     const labels1 = Object.keys(estrategia).filter(k => estrategia[k] > 0);
     const data1 = labels1.map(k => ((estrategia[k] / (totalPatrimonio || 1)) * 100).toFixed(1));
     
@@ -610,7 +615,7 @@ function renderAssetAccordion(detalhe) {
     sortedCats.forEach(cat => {
         if (detalhe[cat].total <= 0) return;
         
-        let assetsHtml = detalhe[cat].assets.map((a, index) => `
+        let assetsHtml = montarLinhasAgrupadas(cat, detalhe[cat].assets, 2, (a, index) => `
             <tr>
                 <td>${a.nome}</td>
                 <td style="text-align:right">
@@ -618,7 +623,7 @@ function renderAssetAccordion(detalhe) {
                     <button class="btn-delete" onclick="excluirAtivo('${cat}', ${index})">×</button>
                 </td>
             </tr>
-        `).join('');
+        `);
 
         container.innerHTML += `
             <div class="acc-item">
@@ -626,7 +631,8 @@ function renderAssetAccordion(detalhe) {
                     <span>${cat}</span>
                     <span style="color:#c5a059">R$ ${detalhe[cat].total.toLocaleString('pt-BR')}</span>
                 </div>
-                <div class="acc-content">
+                <div class="acc-content" data-acc-key="geral::${cat}">
+                    ${htmlBarraGrupos(cat)}
                     <table class="data-table">${assetsHtml}</table>
                 </div>
             </div>`;
@@ -981,6 +987,8 @@ function exportarProjeto() {
         clientSpecs: specs, // Salvando no JSON
         total: totalPatrimonio,
         portfolioBase: currentPortfolio,
+        grupos: globalGrupos,
+        memoriaGrupos: globalMemoriaGrupos,
         dataExportacao: new Date().toISOString()
     };
     const blob = new Blob([JSON.stringify(projeto, null, 2)], { type: "application/json" });
@@ -1010,6 +1018,9 @@ function importarProjeto(event) {
             globalSubclassesMap = projeto.subclasses || {};
             totalPatrimonio = projeto.total || 0;
             currentPortfolio = { ...projeto.portfolioBase } || {};
+            globalGrupos = projeto.grupos || {};
+            globalMemoriaGrupos = projeto.memoriaGrupos || {};
+            gruposAbertos.clear();
 
             // 2. Atualiza os Alvos (Targets) na Sidebar
             if (projeto.targets) {
@@ -1145,7 +1156,7 @@ function renderizarAbasEspecificas(detalhe) {
 // --- CONSTRUTOR PADRÃO (Para classes normais) ---
 function renderizarAbaPadrao(cat, dadosCat, tabEl) {
     const assets = dadosCat.assets.sort((a, b) => b.valor - a.valor);
-    let rowsHtml = assets.map((a, index) => {
+    let rowsHtml = montarLinhasAgrupadas(cat, assets, 5, (a, index) => {
         const percCat = ((a.valor / dadosCat.total) * 100).toFixed(1);
         return `
             <tr>
@@ -1156,7 +1167,7 @@ function renderizarAbaPadrao(cat, dadosCat, tabEl) {
                 <td style="text-align: right;"><button class="btn-delete" onclick="excluirAtivo('${cat}', ${index})" title="Remover Ativo">×</button></td>
             </tr>
         `;
-    }).join('');
+    });
 
     tabEl.innerHTML = htmlTabelaBase(cat, dadosCat.total, `<th>Ativo</th><th>Subclasse</th><th style="text-align: right;">Valor (R$)</th><th style="text-align: right;">Peso na Classe</th><th style="text-align: right;">Ação</th>`, rowsHtml);
 }
@@ -1200,7 +1211,7 @@ function renderizarAbaFII(cat, dadosCat, tabEl) {
         </div>
     `;
 
-    let rowsHtml = assets.map((a, index) => {
+    let rowsHtml = montarLinhasAgrupadas(cat, assets, 8, (a, index) => {
         const percCat = ((a.valor / dadosCat.total) * 100).toFixed(1);
         let tagsComp = "";
         
@@ -1232,9 +1243,9 @@ function renderizarAbaFII(cat, dadosCat, tabEl) {
                 <td style="text-align: right; color: var(--text-muted);">${percCat}%</td>
                 <td style="text-align: right;"><button class="btn-delete" onclick="excluirAtivo('${cat}', ${index})">×</button></td>
             </tr>
-        
+
         `;
-    }).join('');
+    });
 
     tabEl.innerHTML = htmlTabelaBase(cat, dadosCat.total, `<th>Ativo</th><th>Subclasse</th><th>Classe</th><th>Gestora</th><th>Composição</th><th style="text-align: right;">Valor (R$)</th><th style="text-align: right;">Peso</th><th style="text-align: right;">Ação</th>`, rowsHtml, topoHtml);
 
@@ -1265,7 +1276,8 @@ function htmlTabelaBase(titulo, total, thsHTML, trsHTML, topExtraHTML = "", moed
             </div>
             
             ${topExtraHTML}
-            
+
+            ${htmlBarraGrupos(titulo)}
             <table class="data-table" style="width: 100%; text-align: left;">
                 <thead><tr>${thsHTML}</tr></thead>
                 <tbody>${trsHTML}</tbody>
@@ -1363,9 +1375,7 @@ function renderizarAbaRV(cat, dadosCat, tabEl) {
     `;
 
     const gerarTabelaRV = (lista, isFundo) => {
-        if (lista.length === 0) return `<tr><td colspan="${isFundo ? 5 : 6}" style="text-align: center; padding: 15px; color: var(--text-muted);">Nenhum ativo alocado.</td></tr>`;
-        return lista.map((a) => {
-            const originalIndex = dadosCat.assets.indexOf(a);
+        const linhas = montarLinhasAgrupadas(cat, lista, isFundo ? 5 : 6, (a, originalIndex) => {
             const percCat = dadosCat.total > 0 ? ((a.valor / dadosCat.total) * 100).toFixed(1) : "0.0";
             
             const capValue = a.extras?.caps || 'Não Classificado';
@@ -1394,7 +1404,8 @@ function renderizarAbaRV(cat, dadosCat, tabEl) {
                     <td style="text-align: right;"><button class="btn-delete" onclick="excluirAtivo('${cat}', ${originalIndex})" title="Remover Ativo">×</button></td>
                 </tr>
             `;
-        }).join('');
+        });
+        return linhas || `<tr><td colspan="${isFundo ? 5 : 6}" style="text-align: center; padding: 15px; color: var(--text-muted);">Nenhum ativo alocado.</td></tr>`;
     };
 
     const htmlCompleto = `
@@ -1408,13 +1419,14 @@ function renderizarAbaRV(cat, dadosCat, tabEl) {
             </div>
             
             ${graficosDuplosHtml}
-            
+
+            ${htmlBarraGrupos(cat)}
             <div class="acc-item" style="border: 1px solid var(--border-color); margin-bottom: 10px;">
                 <div class="acc-header" onclick="toggleAcc(this)" style="background: rgba(31, 41, 55, 0.5);">
                     <span style="color: #3b82f6;">📈 Ações Diretas (Padrão)</span>
                     <span style="font-size: 0.8rem; color: var(--text-muted);">▼</span>
                 </div>
-                <div class="acc-content" style="padding: 0; display: block;">
+                <div class="acc-content" data-acc-key="rv::acoes" style="padding: 0; display: block;">
                     <table class="data-table" style="width: 100%; text-align: left; margin: 0; border: none;">
                         <thead><tr><th>Ação</th><th>Setor</th><th>Estratégia (Caps)</th><th style="text-align: right;">Valor (R$)</th><th style="text-align: right;">Peso</th><th style="text-align: right;">Ações</th></tr></thead>
                         <tbody>${gerarTabelaRV(acoes, false)}</tbody>
@@ -1427,7 +1439,7 @@ function renderizarAbaRV(cat, dadosCat, tabEl) {
                     <span style="color: #8b5cf6;">📊 Fundos de Ações (FIA)</span>
                     <span style="font-size: 0.8rem; color: var(--text-muted);">▼</span>
                 </div>
-                <div class="acc-content" style="padding: 0; display: block;">
+                <div class="acc-content" data-acc-key="rv::fundos" style="padding: 0; display: block;">
                     <table class="data-table" style="width: 100%; text-align: left; margin: 0; border: none;">
                         <thead><tr><th>Fundo</th><th>Estratégia (Caps)</th><th style="text-align: right;">Valor (R$)</th><th style="text-align: right;">Peso</th><th style="text-align: right;">Ações</th></tr></thead>
                         <tbody>${gerarTabelaRV(fundos, true)}</tbody>
@@ -1533,7 +1545,7 @@ function renderizarAbaGlobal(cat, dadosCat, tabEl) {
             </div>
         </div>
     `;
-    let rowsHtml = assets.map((a, index) => {
+    let rowsHtml = montarLinhasAgrupadas(cat, assets, 6, (a, index) => {
         const percCat = dadosCat.total > 0 ? ((a.valor / dadosCat.total) * 100).toFixed(1) : "0.0";
         const setor = a.extras?.setor || 'Não Classificado';
         const local = a.extras?.localizacao || 'Não Classificado';
@@ -1561,7 +1573,7 @@ function renderizarAbaGlobal(cat, dadosCat, tabEl) {
                 <td style="text-align: right;"><button class="btn-delete" onclick="excluirAtivo('${cat}', ${index})" title="Remover Ativo">×</button></td>
             </tr>
         `;
-    }).join('');
+    }, { moeda: "US$" });
 
     const cabecalhoEspecial = `<th>Ativo</th><th>Setor</th><th>Localização</th><th style="text-align: right;">Valor (US$)</th><th style="text-align: right;">Peso</th><th style="text-align: right;">Ação</th>`;
     
@@ -2113,6 +2125,7 @@ function renderizarAbaRF(cat, dadosCat, tabEl) {
         </div>
 
         <!-- 3 TABELAS SEPARADAS E CLASSIFICADAS -->
+        ${htmlBarraGrupos(cat)}
         <div class="acc-item" style="border: 1px solid var(--border-color); margin-bottom: 10px;">
             <div class="acc-header" onclick="toggleAcc(this)" style="background: rgba(31, 41, 55, 0.5);">
                 <span style="color: #0ea5e9;">🛡️ Renda Fixa FGC (CDB, LCI, LCA...)</span>
@@ -2312,9 +2325,7 @@ function atualizarGraficosRF(cat) {
 
     // E) Desenha as Tabelas Separadas
     const gerarTabelaHTML = (listaAtivos) => {
-        if (listaAtivos.length === 0) return `<p style="padding: 15px; color: var(--text-muted); margin: 0;">Nenhum ativo listado nesta categoria.</p>`;
-        let rows = listaAtivos.sort((a,b) => b.valor - a.valor).map(a => {
-            const originalIndex = dadosCat.assets.indexOf(a); // Mantém o index original para edição/exclusão
+        let rows = montarLinhasAgrupadas(cat, listaAtivos.sort((a,b) => b.valor - a.valor), 7, (a, originalIndex) => {
             const percCat = dadosCat.total > 0 ? ((a.valor / dadosCat.total) * 100).toFixed(1) : "0.0";
             return `
                 <tr>
@@ -2332,7 +2343,8 @@ function atualizarGraficosRF(cat) {
                     </td>
                 </tr>
             `;
-        }).join('');
+        });
+        if (!rows) return `<p style="padding: 15px; color: var(--text-muted); margin: 0;">Nenhum ativo listado nesta categoria.</p>`;
         return `<table class="data-table" style="width: 100%; text-align: left; margin: 0; border: none;">
                 <thead><tr><th>Ativo</th><th>Emissor</th><th>Venc.</th><th>Taxa</th><th style="text-align: right;">Presente (R$)</th><th style="text-align: right;">Peso</th><th style="text-align: right;">Ações</th></tr></thead>
                 <tbody>${rows}</tbody></table>`;
@@ -2575,16 +2587,7 @@ await new Promise(resolve => setTimeout(resolve, 500));
         else if (cat === "Renda Fixa Global") graficosHTML = getChartImg(chartSetorGlobalRF);
         else if (cat === "Renda Fixa Brasil") graficosHTML = getChartImg(refChartFluxoAnual);
 
-        let rowsAtivos = dadosCat.assets.sort((a,b) => b.valor - a.valor).map(a => {
-            const perc = ((a.valor / dadosCat.total) * 100).toFixed(1);
-            return `
-                <tr>
-                    <td><strong>${a.nome}</strong></td>
-                    <td style="color: #6b7280;">${a.sub}</td>
-                    <td class="text-right">R$ ${a.valor.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
-                    <td class="text-right">${perc}%</td>
-                </tr>`;
-        }).join('');
+        let rowsAtivos = linhasPdfAgrupadas(cat, dadosCat);
 
         htmlContent += `
             <div class="pdf-page">
