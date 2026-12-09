@@ -3,302 +3,251 @@
 <head>
     <meta charset="UTF-8">
     <title>Analisador Pro - Investor</title>
+    <link rel="icon" href="AEV.png">
+    <!-- Aplica o tema salvo antes de desenhar a página (evita piscar) -->
+    <script>try { if (localStorage.getItem('analisadorTema') === 'claro') document.documentElement.dataset.tema = 'claro'; } catch (e) {}</script>
     <link rel="stylesheet" href="style.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Versão fixa: sem número de versão o CDN entrega sempre a mais nova e pode quebrar os gráficos -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://www.gstatic.com/charts/loader.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
 </head>
 <body>
-    <div class="app-shell">
-        <aside class="sidebar">
-            <div class="brand">Pro <span>Analyzer</span></div>
-            
-            
-         <div class="sidebar-section">
-    <h3>1. Dados e Glossário</h3>
-    <div class="upload-wrapper">
-        <input type="file" id="excelFile" accept=".xlsx, .xls, .csv" hidden>
-        <label for="excelFile" class="btn-upload">📁 Relatório Excel</label>
-        
-        <p style="font-size: 0.7rem; color: #8fc9cc; text-align: center;">Glossário Online: ATIVO ✓</p>
-    </div>
-</div>
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-logo"><img src="AEV.png" alt="AEV"></span>
+            <div class="brand-nome">Pro <span>Analyzer</span></div>
+            <button type="button" id="btnTema" class="btn-tema" onclick="alternarTema()">☀️ Claro</button>
+        </div>
 
-<div class="sidebar-section">
-    <h3>2. Gestão de Projeto</h3>
-    <div class="upload-wrapper">
-        <button class="btn-upload" onclick="exportarProjeto()">💾 Salvar Carteira</button>
-        
-        <input type="file" id="importProject" accept=".json" hidden onchange="importarProjeto(event)">
-        <label for="importProject" class="btn-upload secondary">📂 Abrir Carteira Salva</label>
+        <section class="sidebar-section">
+            <h3>Importar dados</h3>
+            <input type="file" id="excelFile" accept=".xlsx, .xls, .csv" hidden>
+            <label for="excelFile" class="btn-upload primario">📁 Relatório Excel (XP)</label>
+            <div class="grade-botoes">
+                <button type="button" class="btn-upload secondary" onclick="document.getElementById('modalImportacao').style.display='flex'">⇪ Outras fontes</button>
+                <button type="button" class="btn-upload secondary" onclick="abrirModalAtivo()">＋ Ativo manual</button>
+            </div>
+            <p id="statusGlossario" class="status-glossario">Glossário online: lido a cada importação</p>
+        </section>
 
-        <button class="btn-upload secondary" style="border-color: #c5a059; color: #c5a059; margin-top: 10px;" onclick="gerarPDF()">📄 Exportar Relatório em PDF</button>
-    </div>
-</div>
+        <section class="sidebar-section">
+            <h3>Carteira</h3>
+            <input type="file" id="importProject" accept=".json" hidden onchange="importarProjeto(event)">
+            <div class="grade-botoes">
+                <button type="button" class="btn-upload" onclick="exportarProjeto()">💾 Salvar</button>
+                <label for="importProject" class="btn-upload">📂 Abrir</label>
+                <button type="button" class="btn-upload secondary" onclick="novaCarteira()">🆕 Nova</button>
+                <button type="button" class="btn-upload dourado" onclick="gerarPDF()">📄 PDF</button>
+            </div>
+        </section>
 
-            <div class="sidebar-section">
-                <h3>3. Simulação de Aporte</h3>
-                <div class="target-card aporte-box">
-                    <span>Valor do Aporte (R$)</span>
-                    <input type="number" id="valorAporte" value="0" step="1000">
+        <section class="sidebar-section">
+            <h3>Parâmetros</h3>
+            <div class="campo-linha">
+                <span>Dólar (R$)</span>
+                <div class="campo-com-botao">
+                    <input type="number" id="cotacaoDolar" value="5.0000" step="0.0001" min="0" onchange="aoEditarCotacao(this)" title="Edite para usar outra cotação">
+                    <button type="button" id="btnCotacaoHoje" class="btn-mini" onclick="atualizarCotacaoHoje()" title="Buscar a cotação de hoje">↻</button>
                 </div>
             </div>
-            <div class="sidebar-section">
-    <h3>4. Gestão Manual</h3>
-    
-    <button class="btn-upload secondary" onclick="document.getElementById('modalAtivo').style.display='flex'">➕ Adicionar Único</button>
-    
-    <button class="btn-upload secondary" style="margin-top: 10px; border-color: #f59e0b; color: #f59e0b;" onclick="document.getElementById('modalImportacao').style.display='flex'">Importar Planilha</button>
-</div>
+            <span id="cotacaoOrigem" class="cotacao-origem">Buscando a cotação...</span>
+            <div class="campo-linha">
+                <span>Aporte (R$)</span>
+                <input type="number" id="valorAporte" value="0" step="1000" min="0">
+            </div>
+        </section>
 
-            <div class="sidebar-section">
-                <h3>5. Alocação Alvo (%)</h3>
-                <div class="target-grid-modern">
-                    <div class="target-card"><span>RV Brasil</span><input type="number" class="target-input" data-cat="Renda Variavel Brasil" value="0"></div>
-                    <div class="target-card"><span>RF Brasil</span><input type="number" class="target-input" data-cat="Renda Fixa Brasil" value="0"></div>
-                    <div class="target-card"><span>Multimercado</span><input type="number" class="target-input" data-cat="Multimercado" value="0"></div>
-                    <div class="target-card"><span>RV Global</span><input type="number" class="target-input" data-cat="Renda Variavel Global" value="0"></div>
-                    <div class="target-card"><span>RF Global</span><input type="number" class="target-input" data-cat="Renda Fixa Global" value="0"></div>
-                    <div class="target-card"><span>Alternativo</span><input type="number" class="target-input" data-cat="Alternativo" value="0"></div>
-                    <div class="target-card"><span>FIIs</span><input type="number" class="target-input" data-cat="Fundos Imobiliários" value="0"></div>
-                    <div class="target-card"><span>Caixa</span><input type="number" class="target-input" data-cat="Caixa" value="0"></div>
+        <section class="sidebar-section">
+            <h3>Alocação alvo (%)</h3>
+            <div class="target-grid-modern">
+                    <div class="target-card" title="Renda Variavel Brasil"><span>RV Brasil</span><input type="number" class="target-input" data-cat="Renda Variavel Brasil" value="0" min="0" max="100"></div>
+                    <div class="target-card" title="Renda Fixa Brasil"><span>RF Brasil</span><input type="number" class="target-input" data-cat="Renda Fixa Brasil" value="0" min="0" max="100"></div>
+                    <div class="target-card" title="Multimercado"><span>Multimercado</span><input type="number" class="target-input" data-cat="Multimercado" value="0" min="0" max="100"></div>
+                    <div class="target-card" title="Renda Variavel Global"><span>RV Global</span><input type="number" class="target-input" data-cat="Renda Variavel Global" value="0" min="0" max="100"></div>
+                    <div class="target-card" title="Renda Fixa Global"><span>RF Global</span><input type="number" class="target-input" data-cat="Renda Fixa Global" value="0" min="0" max="100"></div>
+                    <div class="target-card" title="Alternativo"><span>Alternativo</span><input type="number" class="target-input" data-cat="Alternativo" value="0" min="0" max="100"></div>
+                    <div class="target-card" title="Fundos Imobiliários"><span>FIIs</span><input type="number" class="target-input" data-cat="Fundos Imobiliários" value="0" min="0" max="100"></div>
+                    <div class="target-card" title="Caixa"><span>Caixa</span><input type="number" class="target-input" data-cat="Caixa" value="0" min="0" max="100"></div>
+            </div>
+            <div id="somaAlvos" class="soma-alvos soma-vazia">Alvos: 0%</div>
+            <button type="button" class="btn-analyze" onclick="processarPlanilha()">Analisar e rebalancear</button>
+        </section>
+
+        <section class="sidebar-section">
+            <h3>Planejamento do cliente</h3>
+            <div class="specs-grid-container">
+                    <div class="spec-group">
+                        <label>Seguro de Vida</label>
+                        <div class="spec-controls">
+                            <select class="client-spec-status" data-key="seguro_vida">
+                                <option value="Indefinido" selected>Indefinido</option>
+                                <option value="Sim">Sim</option>
+                                <option value="Não">Não</option>
+                            </select>
+                            <input type="text" class="client-spec-note" data-key="seguro_vida" placeholder="Observação">
+                        </div>
+                    </div>
+                    <div class="spec-group">
+                        <label>Previdência</label>
+                        <div class="spec-controls">
+                            <select class="client-spec-status" data-key="previdencia">
+                                <option value="Indefinido" selected>Indefinido</option>
+                                <option value="Sim">Sim</option>
+                                <option value="Não">Não</option>
+                            </select>
+                            <input type="text" class="client-spec-note" data-key="previdencia" placeholder="Observação">
+                        </div>
+                    </div>
+                    <div class="spec-group">
+                        <label>Seguro Auto</label>
+                        <div class="spec-controls">
+                            <select class="client-spec-status" data-key="seguro_auto">
+                                <option value="Indefinido" selected>Indefinido</option>
+                                <option value="Sim">Sim</option>
+                                <option value="Não">Não</option>
+                            </select>
+                            <input type="text" class="client-spec-note" data-key="seguro_auto" placeholder="Observação">
+                        </div>
+                    </div>
+                    <div class="spec-group">
+                        <label>Financiamento</label>
+                        <div class="spec-controls">
+                            <select class="client-spec-status" data-key="financiamento">
+                                <option value="Indefinido" selected>Indefinido</option>
+                                <option value="Sim">Sim</option>
+                                <option value="Não">Não</option>
+                            </select>
+                            <input type="text" class="client-spec-note" data-key="financiamento" placeholder="Observação">
+                        </div>
+                    </div>
+                    <div class="spec-group">
+                        <label>Consórcio</label>
+                        <div class="spec-controls">
+                            <select class="client-spec-status" data-key="consorcio">
+                                <option value="Indefinido" selected>Indefinido</option>
+                                <option value="Sim">Sim</option>
+                                <option value="Não">Não</option>
+                            </select>
+                            <input type="text" class="client-spec-note" data-key="consorcio" placeholder="Observação">
+                        </div>
+                    </div>
+            </div>
+        </section>
+    </aside>
+
+    <main class="main-content">
+        <nav class="tabs-nav">
+            <button class="tab-btn active" onclick="abrirAba(event, 'aba-geral')">Visão Geral</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-rv-brasil')">Ações</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-rf-brasil')">RF Brasil</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-multimercado')">Multimercado</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-rv-global')">RV Global</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-rf-global')">RF Global</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-alternativo')">Alternativo</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-fiis')">FIIs</button>
+            <button class="tab-btn" onclick="abrirAba(event, 'aba-caixa')">Caixa</button>
+        </nav>
+
+        <div id="aba-geral" class="tab-content active">
+            <div class="top-stats">
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <label>Patrimônio total</label>
+                        <button type="button" class="security-eye-btn" onclick="togglePatrimonio()" title="Ocultar/exibir patrimônio" aria-label="Ocultar ou exibir patrimônio">
+                            <span id="icon-eye-patrimonio-open">👁️</span>
+                            <span id="icon-eye-patrimonio-closed" style="display: none;">🙈</span>
+                        </button>
+                    </div>
+                    <h2 id="txtTotal">R$ 0,00</h2>
                 </div>
-                <button class="btn-analyze" onclick="processarPlanilha()"> Analisar e Rebalancear</button>
-            </div>
-           <div class="sidebar-section">
-    <h3>6. Planejamento do Cliente</h3>
-    <div class="specs-grid-container">
-        <div class="spec-group">
-            <label>Seguro de Vida</label>
-            <div class="spec-controls">
-                <select class="client-spec-status" data-key="seguro_vida">
-                    <option value="Indefinido" selected>Indefinido</option>
-                    <option value="Sim">Sim</option>
-                    <option value="Não">Não</option>
-                </select>
-                <input type="text" class="client-spec-note" data-key="seguro_vida" placeholder="Obs...">
-            </div>
-        </div>
-        <div class="spec-group">
-            <label>Previdência</label>
-            <div class="spec-controls">
-                <select class="client-spec-status" data-key="previdencia">
-                    <option value="Indefinido" selected>Indefinido</option>
-                    <option value="Sim">Sim</option>
-                    <option value="Não">Não</option>
-                </select>
-                <input type="text" class="client-spec-note" data-key="previdencia" placeholder="Obs...">
-            </div>
-        </div>
-        <div class="spec-group">
-            <label>Seguro Auto</label>
-            <div class="spec-controls">
-                <select class="client-spec-status" data-key="seguro_auto">
-                    <option value="Indefinido" selected>Indefinido</option>
-                    <option value="Sim">Sim</option>
-                    <option value="Não">Não</option>
-                </select>
-                <input type="text" class="client-spec-note" data-key="seguro_auto" placeholder="Obs...">
-            </div>
-        </div>
-        <div class="spec-group">
-            <label>Financiamento</label>
-            <div class="spec-controls">
-                <select class="client-spec-status" data-key="financiamento">
-                    <option value="Indefinido" selected>Indefinido</option>
-                    <option value="Sim">Sim</option>
-                    <option value="Não">Não</option>
-                </select>
-                <input type="text" class="client-spec-note" data-key="financiamento" placeholder="Obs...">
-            </div>
-        </div>
-        <div class="spec-group">
-            <label>Consórcio</label>
-            <div class="spec-controls">
-                <select class="client-spec-status" data-key="consorcio">
-                    <option value="Indefinido" selected>Indefinido</option>
-                    <option value="Sim">Sim</option>
-                    <option value="Não">Não</option>
-                </select>
-                <input type="text" class="client-spec-note" data-key="consorcio" placeholder="Obs...">
-            </div>
-        </div>
-    </div>
-</div>
-        </aside>
-
-      <main class="main-content">
-    
-    <nav class="tabs-nav">
-        <button class="tab-btn active" onclick="abrirAba(event, 'aba-geral')">Visão Geral</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-rv-brasil')">Carteira de Ações</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-rf-brasil')">RF Brasil</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-multimercado')">Multimercado</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-rv-global')">RV Global</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-rf-global')">RF Global</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-alternativo')">Alternativo</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-fiis')">FIIs</button>
-        <button class="tab-btn" onclick="abrirAba(event, 'aba-caixa')">Caixa</button>
-    </nav>
-
-    <div id="aba-geral" class="tab-content active">
-    
-
-<div class="top-stats">
-
-    <!-- PATRIMÔNIO TOTAL -->
-    <div class="stat-card security-stat-card">
-        <div class="stat-header">
-            <label>Patrimônio Total</label>
-
-            <button
-                type="button"
-                class="security-eye-btn"
-                onclick="togglePatrimonio()"
-                title="Ocultar/Exibir Patrimônio"
-                aria-label="Ocultar ou exibir Patrimônio"
-            >
-                <span id="icon-eye-patrimonio-open">👁️</span>
-                <span id="icon-eye-patrimonio-closed" style="display: none;">🙈</span>
-            </button>
-        </div>
-
-        <h2 id="txtTotal">R$ 0,00</h2>
-    </div>
-
-
-    <!-- CONTA / CLIENTE -->
-    <div class="stat-card security-stat-card">
-        <div class="stat-header">
-            <label>Conta / Cliente</label>
-
-            <button
-                type="button"
-                class="security-eye-btn"
-                onclick="toggleContaCliente()"
-                title="Ocultar/Exibir Conta"
-                aria-label="Ocultar ou exibir Conta / Cliente"
-            >
-                <span id="icon-eye-conta-open">👁️</span>
-                <span id="icon-eye-conta-closed" style="display: none;">🙈</span>
-            </button>
-        </div>
-
-        <h2 id="clientName">---</h2>
-    </div>
-
-</div>
-
-
-        <div class="visual-row">
-            <div class="card chart-card">
-                <h3>Estratégia de Alocação Atual</h3>
-                <div class="chart-wrapper">
-                    <canvas id="chartEstrategia"></canvas>
+                <div class="stat-card">
+                    <div class="stat-header">
+                        <label>Conta / Cliente</label>
+                        <button type="button" class="security-eye-btn" onclick="toggleContaCliente()" title="Ocultar/exibir conta" aria-label="Ocultar ou exibir conta">
+                            <span id="icon-eye-conta-open">👁️</span>
+                            <span id="icon-eye-conta-closed" style="display: none;">🙈</span>
+                        </button>
+                    </div>
+                    <h2 id="clientName">---</h2>
                 </div>
             </div>
-            
-            <div class="card rebalance-card">
-                <h3>Plano de Execução Estratégico</h3>
-                <table class="data-table modern-action-table">
-                    <thead>
-                        <tr>
-                            <th>Categoria</th>
-                            <th>Atual %</th>
-                            <th>Alvo %</th>
-                            <th>Ações Sugeridas</th>
-                        </tr>
-                    </thead>
-                    <tbody id="rebalanceBody"></tbody>
-                </table>
-                <div id="aporteSummary" class="aporte-summary-box"></div>
+
+            <div class="visual-row">
+                <div class="card chart-card">
+                    <h3>Estratégia de alocação atual</h3>
+                    <div class="chart-wrapper"><canvas id="chartEstrategia"></canvas></div>
+                </div>
+                <div class="card rebalance-card">
+                    <div class="titulo-com-acao">
+                        <h3>Plano de execução</h3>
+                        <button type="button" class="btn-copiar" onclick="copiarTabela(this)" title="Copiar a tabela para colar no Excel">📋 Copiar</button>
+                    </div>
+                    <table class="data-table modern-action-table">
+                        <thead><tr><th>Categoria</th><th>Atual</th><th>Alvo</th><th>Ação sugerida</th></tr></thead>
+                        <tbody id="rebalanceBody"></tbody>
+                    </table>
+                    <div id="avisoAlvos"></div>
+                </div>
+            </div>
+
+            <div id="accordionAtivos" class="asset-grid"></div>
+
+            <div class="card subclass-card">
+                <h3>Exposição por subclasse (indexadores)</h3>
+                <div class="chart-wrapper-bar"><canvas id="chartSubclasses"></canvas></div>
             </div>
         </div>
 
-        <div id="accordionAtivos" class="asset-grid" style="margin-top: 25px;"></div>
+        <div id="aba-rv-brasil" class="tab-content"></div>
+        <div id="aba-rf-brasil" class="tab-content"></div>
+        <div id="aba-multimercado" class="tab-content"></div>
+        <div id="aba-rv-global" class="tab-content"></div>
+        <div id="aba-rf-global" class="tab-content"></div>
+        <div id="aba-alternativo" class="tab-content"></div>
+        <div id="aba-fiis" class="tab-content"></div>
+        <div id="aba-caixa" class="tab-content"></div>
+    </main>
+</div>
 
-        <div class="card subclass-card" style="margin-top: 25px;">
-            <h3>Exposição por Subclasse (Indexadores)</h3>
-            <div class="chart-wrapper-bar">
-                <canvas id="chartSubclasses"></canvas>
-            </div>
-        </div>
-
-        </div> 
-    
-    <div id="aba-rv-brasil" class="tab-content"><div class="card"><h3>Carteira de Ações</h3></div></div>
-    <div id="aba-rf-brasil" class="tab-content"><div class="card"><h3>Renda Fixa Brasil</h3></div></div>
-    <div id="aba-multimercado" class="tab-content"><div class="card"><h3>Multimercado</h3></div></div>
-    <div id="aba-rv-global" class="tab-content"><div class="card"><h3>Renda Variavel Global</h3></div></div>
-    <div id="aba-rf-global" class="tab-content"><div class="card"><h3>Renda Fixa Global</h3></div></div>
-    <div id="aba-alternativo" class="tab-content"><div class="card"><h3>Alternativo</h3></div></div>
-    <div id="aba-fiis" class="tab-content"><div class="card"><h3>Fundos Imobiliários</h3></div></div>
-    <div id="aba-caixa" class="tab-content"><div class="card"><h3>Caixa</h3></div></div>
-
-</main>
-    </div>
-    <div id="modalAtivo" class="modal-overlay" style="display:none;">
+<!-- Adicionar ativo manual -->
+<div id="modalAtivo" class="modal-overlay" style="display:none;">
     <div class="modal-content">
-        <h3>Adicionar Ativo Manual</h3>
-        <input type="text" id="manNome" placeholder="Nome do Ativo (ex: PETR4)">
-        
+        <h3>Adicionar ativo manual</h3>
+        <input type="text" id="manNome" placeholder="Nome do ativo (ex: PETR4)">
         <select id="manClasse" onchange="verificarCamposExtras()">
-            <option value="Renda Variavel Brasil">Renda Variavel Brasil</option>
+            <option value="Renda Variavel Brasil">Renda Variável Brasil</option>
             <option value="Renda Fixa Brasil">Renda Fixa Brasil</option>
             <option value="Multimercado">Multimercado</option>
-            <option value="Renda Variavel Global">Renda Variavel Global</option>
+            <option value="Renda Variavel Global">Renda Variável Global</option>
             <option value="Renda Fixa Global">Renda Fixa Global</option>
             <option value="Alternativo">Alternativo</option>
             <option value="Fundos Imobiliários">Fundos Imobiliários</option>
             <option value="Caixa">Caixa</option>
         </select>
 
-       <div id="camposExtraFII" style="display: none; flex-direction: column; gap: 10px; margin: 10px 0; background: rgba(14, 165, 233, 0.05); padding: 15px; border-radius: 6px; border: 1px dashed var(--accent-primary);">
-            <p style="margin: 0; font-size: 0.8rem; color: var(--accent-primary); font-weight: bold;">Campos Específicos de FII</p>
+        <div id="camposExtraFII" class="bloco-extra">
+            <p>Fundo imobiliário</p>
             <input type="text" id="manFiiClasse" placeholder="Classe (ex: Tijolo, Papel, Híbrido)">
             <input type="text" id="manFiiGestora" placeholder="Gestora (ex: Kinea, XP, BTG)">
-            
-            <p style="margin: 5px 0 -5px 0; font-size: 0.75rem; color: var(--text-muted);">Composição Interna do Fundo (%)</p>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                <input type="number" id="manFiiIpca" placeholder="% IPCA (ex: 40)">
-                <input type="number" id="manFiiCdi" placeholder="% CDI (ex: 20)">
-                <input type="number" id="manFiiFof" placeholder="% FOF (ex: 10)">
-                <input type="number" id="manFiiEquity" placeholder="% Equity (ex: 30)">
+            <span class="rotulo-campo">Composição interna do fundo (%)</span>
+            <div class="grade-2">
+                <input type="number" id="manFiiIpca" placeholder="% IPCA">
+                <input type="number" id="manFiiCdi" placeholder="% CDI">
+                <input type="number" id="manFiiFof" placeholder="% FOF">
+                <input type="number" id="manFiiEquity" placeholder="% Equity">
             </div>
         </div>
-     <div id="camposExtraRV" style="display: none; flex-direction: column; gap: 10px; margin: 10px 0; background: rgba(139, 92, 246, 0.05); padding: 15px; border-radius: 6px; border: 1px dashed #8b5cf6;">
-            <p style="margin: 0; font-size: 0.8rem; color: #8b5cf6; font-weight: bold;">Campos Específicos de RV</p>
-            
-            <label style="font-size: 0.7rem; color: var(--text-muted); margin-bottom: -5px;">Setor de Atuação (Para Ações):</label>
-            <select id="manRvClasse" style="background: var(--bg-dark); color: var(--text-main); border: 1px solid var(--border-color); padding: 8px; border-radius: 4px;">
-                <option value="Não Classificado" selected>Selecione o Setor...</option>
-                <option value="Agro">Agro</option>
-                <option value="Construção civil">Construção civil</option>
-                <option value="Diversificado">Diversificado</option>
-                <option value="Educação">Educação</option>
-                <option value="Eletrica">Eletrica</option>
-                <option value="Financeiro">Financeiro</option>
-                <option value="Holding">Holding</option>
-                <option value="Industria">Industria</option>
-                <option value="Locadoras">Locadoras</option>
-                <option value="Metalurgia">Metalurgia</option>
-                <option value="Mineração">Mineração</option>
-                <option value="Papel e Celulose">Papel e Celulose</option>
-                <option value="Petroleo Gas E Energia">Petroleo Gas E Energia</option>
-                <option value="Sidelurgia">Sidelurgia</option>
-                <option value="Tecnologia">Tecnologia</option>
-                <option value="Telecomunicação">Telecomunicação</option>
-                <option value="Varejo">Varejo</option>
-                <option value="Varejo Turismo">Varejo Turismo</option>
-                <option value="Alimentacao">Alimentacao</option>
-                <option value="Tesouro">Tesouro</option>
-                <option value="Outros">Outros</option>
-            </select>
 
-            <label style="font-size: 0.7rem; color: var(--text-muted); margin-bottom: -5px;">Estratégia / Capitalização (Caps):</label>
-            <select id="manRvCaps" style="background: var(--bg-dark); color: var(--text-main); border: 1px solid var(--border-color); padding: 8px; border-radius: 4px;">
-                <option value="Não Classificado" selected>Selecione o Cap...</option>
+        <div id="camposExtraRV" class="bloco-extra">
+            <p>Renda variável</p>
+            <span class="rotulo-campo">Setor de atuação (ações)</span>
+            <select id="manRvClasse" class="lista-setores"><option value="Não Classificado" selected>Selecione o setor...</option></select>
+            <span class="rotulo-campo">Estratégia / capitalização</span>
+            <select id="manRvCaps">
+                <option value="Não Classificado" selected>Selecione o cap...</option>
                 <option value="Large">Large Caps</option>
                 <option value="Middle">Middle Caps</option>
                 <option value="Small">Small Caps</option>
@@ -306,67 +255,32 @@
             </select>
         </div>
 
-      <div id="camposExtraGlobal" style="display: none; flex-direction: column; gap: 10px; margin: 10px 0; background: rgba(245, 158, 11, 0.05); padding: 15px; border-radius: 6px; border: 1px dashed #f59e0b;">
-            <p style="margin: 0; font-size: 0.8rem; color: #f59e0b; font-weight: bold;">Campos Específicos Globais</p>
-            
-            <select id="manGlobalSetor" style="background: var(--bg-dark); color: var(--text-main); border: 1px solid var(--border-color); padding: 8px; border-radius: 4px;">
-                <option value="Não Classificado" selected>Selecione o Setor...</option>
-                <option value="Agro">Agro</option>
-                <option value="Construção civil">Construção civil</option>
-                <option value="Diversificado">Diversificado</option>
-                <option value="Educação">Educação</option>
-                <option value="Eletrica">Eletrica</option>
-                <option value="Financeiro">Financeiro</option>
-                <option value="Holding">Holding</option>
-                <option value="Industria">Industria</option>
-                <option value="Locadoras">Locadoras</option>
-                <option value="Metalurgia">Metalurgia</option>
-                <option value="Mineração">Mineração</option>
-                <option value="Papel e Celulose">Papel e Celulose</option>
-                <option value="Petroleo Gas E Energia">Petroleo Gas E Energia</option>
-                <option value="Sidelurgia">Sidelurgia</option>
-                <option value="Tecnologia">Tecnologia</option>
-                <option value="Telecomunicação">Telecomunicação</option>
-                <option value="Varejo">Varejo</option>
-                <option value="Varejo Turismo">Varejo Turismo</option>
-                <option value="Alimentacao">Alimentacao</option>
-                <option value="Tesouro">Tesouro</option>
-                <option value="Outros">Outros</option>
-            </select>
-
-            <select id="manGlobalLocal" style="background: var(--bg-dark); color: var(--text-main); border: 1px solid var(--border-color); padding: 8px; border-radius: 4px;">
-                <option value="Não Classificado" selected>Selecione a Região...</option>
-                <option value="América do Norte">América do Norte</option>
-                <option value="América Latina">América Latina</option>
-                <option value="Europa">Europa</option>
-                <option value="África">África</option>
-                <option value="Ásia">Ásia</option>
-                <option value="Oceania">Oceania</option>
-            </select>
+        <div id="camposExtraGlobal" class="bloco-extra">
+            <p>Ativo global</p>
+            <select id="manGlobalSetor" class="lista-setores"><option value="Não Classificado" selected>Selecione o setor...</option></select>
+            <select id="manGlobalLocal" class="lista-regioes"><option value="Não Classificado" selected>Selecione a região...</option></select>
         </div>
 
-       <div id="camposExtraRF" style="display: none; flex-direction: column; gap: 10px; margin: 10px 0; background: rgba(16, 185, 129, 0.05); padding: 15px; border-radius: 6px; border: 1px dashed var(--success);">
-            <p style="margin: 0; font-size: 0.8rem; color: var(--success); font-weight: bold;">Campos Específicos de Renda Fixa</p>
+        <div id="camposExtraRF" class="bloco-extra">
+            <p>Renda fixa</p>
             <input type="text" id="manRfEmissor" placeholder="Emissor (ex: Banco Master, Tesouro)">
             <input type="text" id="manRfVencimento" placeholder="Vencimento (DD/MM/AAAA)">
-            
-            <div style="display: flex; gap: 8px; width: 100%;">
-                <select id="manRfTaxaTipo" style="flex: 1.2; background: var(--bg-dark); color: var(--text-main); border: 1px solid var(--border-color); padding: 8px; border-radius: 4px;" onchange="if(this.value==='OUTRO'){document.getElementById('manRfTaxaValor').type='text';document.getElementById('manRfTaxaValor').placeholder='Digite a taxa livre';}else{document.getElementById('manRfTaxaValor').type='number';document.getElementById('manRfTaxaValor').placeholder='Valor (ex: 6)';}">
+            <div class="linha-campos">
+                <select id="manRfTaxaTipo" onchange="aoTrocarTipoTaxaManual(this)">
                     <option value="% CDI">% do CDI (ex: 110% CDI)</option>
                     <option value="CDI +">CDI + % (ex: CDI + 2%)</option>
                     <option value="IPCA +">IPCA + % (ex: IPCA + 6%)</option>
-                    <option value="PRE">Prefixado % (ex: 12.5% PRE)</option>
+                    <option value="PRE">Prefixado % (ex: 12,5% PRE)</option>
                     <option value="SELIC +">Selic + % (ex: Selic + 2%)</option>
                     <option value="IGPM +">IGPM + % (ex: IGPM + 4%)</option>
-                    <option value="OUTRO">Outro / Texto Livre</option>
+                    <option value="OUTRO">Outro / texto livre</option>
                 </select>
-                <input type="number" id="manRfTaxaValor" placeholder="Valor (ex: 6)" step="0.01" style="flex: 0.8; min-width: 0;">
+                <input type="number" id="manRfTaxaValor" placeholder="Valor (ex: 6)" step="0.01">
             </div>
         </div>
 
-        
         <select id="manSub">
-            <option value="" disabled selected>Selecione a Subclasse</option>
+            <option value="" disabled selected>Selecione a subclasse</option>
             <option value="Prefixada">Prefixada</option>
             <option value="Pós-fixada">Pós-fixada</option>
             <option value="Inflação">Inflação</option>
@@ -376,63 +290,61 @@
             <option value="Alternativo">Alternativo</option>
             <option value="Fundo Imobiliário">Fundo Imobiliário</option>
         </select>
+        <input type="number" id="manValor" placeholder="Valor em R$">
 
-        <input type="number" id="manValor" placeholder="Valor (R$ nac. / US$ globais)">
-        
         <div class="modal-actions">
-            <button class="btn-upload" onclick="adicionarAtivoManual()">Salvar</button>
-            <button class="btn-upload danger" onclick="fecharModal()">Cancelar</button>
+            <button type="button" class="btn-upload primario" onclick="adicionarAtivoManual()">Salvar</button>
+            <button type="button" class="btn-upload secondary" onclick="fecharModal()">Cancelar</button>
         </div>
     </div>
 </div>
+
+<!-- Outras fontes de dados -->
 <div id="modalImportacao" class="modal-overlay" style="display:none;">
     <div class="modal-content">
-        <h3>Escolha a Fonte dos Dados</h3>
-        <p style="color: var(--text-muted); margin-top: -10px; margin-bottom: 20px; font-size: 0.9rem;">
-            Selecione o tipo de arquivo que você deseja importar:
-        </p>
-
-        <div style="display: flex; flex-direction: column; gap: 15px;">
+        <h3>Importar de outra fonte</h3>
+        <p class="modal-texto">Os ativos importados aqui somam à carteira aberta. Reimportar a Avenue troca só os ativos da Avenue.</p>
+        <div class="lista-fontes">
             <input type="file" id="excelOffshore" accept=".xlsx, .xls, .csv" hidden onchange="importarPlanilhaOffshore(event)">
-            <label for="excelOffshore" class="btn-upload" style="margin: 0; border-color: #0ea5e9; color: #0ea5e9;">
-                📊 Planilha Padrão (Excel)
-            </label>
-
+            <label for="excelOffshore" class="btn-upload">📊 Planilha padrão (offshore)</label>
             <input type="file" id="excelAvenue" accept=".xlsx, .xls, .csv, .pdf" hidden onchange="importarPlanilhaAvenue(event)">
-            <label for="excelAvenue" class="btn-upload" style="margin: 0; border-color: #10b981; color: #10b981;">
-                🇺🇸 Extrato Avenue 
-            </label>
-        </div>
-        <!-- NOVO BOTÃO: LEITOR DE XML -->
+            <label for="excelAvenue" class="btn-upload">🇺🇸 Extrato Avenue</label>
             <input type="file" id="xmlUpload" accept=".xml" hidden onchange="importarPlanilhaXML(event)">
-            <label for="xmlUpload" class="btn-upload" style="margin: 0; border-color: #f59e0b; color: #f59e0b;">
-                ⚡ Importar XML (Ativos Manuais)
-            </label>
+            <label for="xmlUpload" class="btn-upload">⚡ Arquivo XML</label>
         </div>
-
-        <div class="modal-actions" style="margin-top: 25px;">
-            <button class="btn-upload danger" style="width: 100%;" onclick="document.getElementById('modalImportacao').style.display='none'">Cancelar</button>
+        <div class="modal-actions">
+            <button type="button" class="btn-upload secondary" onclick="document.getElementById('modalImportacao').style.display='none'">Fechar</button>
         </div>
     </div>
 </div>
+
+<!-- Fluxo mensal de vencimentos -->
 <div id="modalFluxoMensal" class="modal-overlay" style="display:none;">
-    <div class="modal-content" style="width: 90%; max-width: 1000px; padding: 25px;">
-        <h3 style="margin-top: 0; border-bottom: 1px solid var(--border-color); padding-bottom: 15px; color: var(--text-main);">Fluxo de Caixa Mensal Detalhado</h3>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: -5px;">Arraste para os lados para visualizar os vencimentos futuros.</p>
-        
-        <div style="overflow-x: auto; margin-top: 15px; border: 1px solid var(--border-color); border-radius: 6px; padding: 15px; background: rgba(31, 41, 55, 0.3);">
-            <div style="min-width: 800px; height: 320px;">
-                <canvas id="chartFluxoMensal"></canvas>
-            </div>
-        </div>
-        
-        <div class="modal-actions" style="margin-top: 25px;">
-            <button class="btn-upload danger" onclick="document.getElementById('modalFluxoMensal').style.display='none'">Fechar Visão Mensal</button>
+    <div class="modal-content modal-grafico">
+        <h3>Fluxo de vencimentos mês a mês</h3>
+        <p class="modal-texto">Valores projetados até cada vencimento, com as premissas da aba RF Brasil.</p>
+        <div class="area-grafico"><canvas id="chartFluxoMensal"></canvas></div>
+        <div class="modal-actions">
+            <button type="button" class="btn-upload secondary" onclick="document.getElementById('modalFluxoMensal').style.display='none'">Fechar</button>
         </div>
     </div>
 </div>
 
-    <script src="script.js"></script>
+    <!-- Ordem importa: estado e utilitários primeiro, o resto só usa funções em tempo de execução -->
+    <script src="js/estado.js"></script>
+    <script src="js/utilitarios.js"></script>
+    <script src="js/tema.js"></script>
+    <script src="js/avisos.js"></script>
+    <script src="js/dolar.js"></script>
+    <script src="js/glossario.js"></script>
+    <script src="js/importadores.js"></script>
+    <script src="js/carteira.js"></script>
+    <script src="js/painel.js"></script>
+    <script src="js/abas.js"></script>
+    <script src="js/renda-fixa.js"></script>
+    <script src="js/pdf.js"></script>
+    <script src="js/visibilidade.js"></script>
+    <script src="js/grupos.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 </body>
 </html>
