@@ -2,7 +2,7 @@
 // MÓDULO: GRUPOS DE ATIVOS ("PASTINHAS")
 // Agrupa ativos da mesma classe numa pasta com total próprio.
 // O ativo guarda o nome da pasta em a.grupo.
-// Carregado depois do script.js (usa globalDetalheMap, cotacaoDolarGlobal, recalcularTudoERenderizar).
+// Usa globalDetalheMap, valorEmUSD (dolar.js) e rerenderizarMantendoTela.
 // ==========================================
 
 let globalGrupos = {};          // { classe: ["Nome da pasta", ...] } — guarda a ordem e as pastas vazias
@@ -11,12 +11,6 @@ const gruposAbertos = new Set(); // "classe::pasta" das pastas expandidas
 let arrasteAtivo = null;        // { cat, idx } do ativo sendo arrastado
 
 function chaveGrupo(cat, grupo) { return `${cat}::${grupo}`; }
-
-function escaparHtml(txt) {
-    return (txt ?? "").toString()
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 // Texto seguro para ir dentro de onclick="funcao('...')"
 function textoParaOnclick(txt) {
@@ -70,14 +64,16 @@ function montarLinhasAgrupadas(cat, lista, numCols, gerarLinha, opcoes = {}) {
     if (!dadosCat) return "";
     const totalCat = dadosCat.total || 0;
 
-    const fmt = (v) => moeda === "US$"
-        ? `US$ ${(v / cotacaoDolarGlobal).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`
-        : `R$ ${v.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+    const totalDaPasta = (item) => moeda === "US$"
+        ? formatarDolar(item.membros.reduce((s, a) => s + valorEmUSD(a), 0))
+        : formatarReais(item.valor);
 
     const linhaAtivo = (a, extraClasse, oculto) => {
         const idx = dadosCat.assets.indexOf(a);
-        const attrs = `class="linha-ativo ${extraClasse}" draggable="true" title="Arraste para uma pasta" data-cat="${escaparHtml(cat)}" data-idx="${idx}"${oculto ? ' style="display:none;"' : ''}`;
-        return gerarLinha(a, idx).replace('<tr', `<tr ${attrs}`);
+        const attrs = `class="linha-ativo ${extraClasse}" data-cat="${escaparHtml(cat)}" data-idx="${idx}"${oculto ? ' style="display:none;"' : ''}`;
+        // Só a alça arrasta: assim o texto da linha continua selecionável para copiar
+        const alca = `<span class="alca-arraste" draggable="true" title="Arraste para uma pasta">⠿</span>`;
+        return gerarLinha(a, idx).replace('<tr', `<tr ${attrs}`).replace(/<td([^>]*)>/, (m) => m + alca);
     };
 
     // Junta pastas e ativos soltos para ordenar tudo pelo valor
@@ -97,7 +93,7 @@ function montarLinhasAgrupadas(cat, lista, numCols, gerarLinha, opcoes = {}) {
         if (item.tipo === 'ativo') return linhaAtivo(item.ativo, '', false);
 
         const aberto = gruposAbertos.has(chaveGrupo(cat, item.nome));
-        const perc = totalCat > 0 ? ((item.valor / totalCat) * 100).toFixed(1) : "0.0";
+        const perc = formatarPerc(totalCat > 0 ? (item.valor / totalCat) * 100 : 0);
         const catJs = textoParaOnclick(cat);
         const nomeJs = textoParaOnclick(item.nome);
         const qtd = item.membros.length;
@@ -114,7 +110,7 @@ function montarLinhasAgrupadas(cat, lista, numCols, gerarLinha, opcoes = {}) {
                             <span class="grupo-qtd">${descricao}</span>
                         </span>
                         <span class="grupo-resumo">
-                            <strong class="grupo-total">${fmt(item.valor)}</strong>
+                            <strong class="grupo-total">${totalDaPasta(item)}</strong>
                             <span class="grupo-perc">${perc}%</span>
                             <button type="button" class="btn-grupo-acao" title="Renomear pasta" onclick="renomearGrupo('${catJs}', '${nomeJs}')">✏️</button>
                             <button type="button" class="btn-grupo-acao" title="Desfazer pasta (os ativos voltam para a lista)" onclick="desfazerGrupo('${catJs}', '${nomeJs}')">✕</button>
@@ -130,40 +126,13 @@ function montarLinhasAgrupadas(cat, lista, numCols, gerarLinha, opcoes = {}) {
 // ---- Ações das pastas ----
 
 function pedirNomeGrupo(titulo, valorInicial, aoConfirmar) {
-    const dialog = document.createElement('div');
-    dialog.className = 'modal-overlay';
-    dialog.innerHTML = `
-        <div class="modal-content">
-            <h3>${escaparHtml(titulo)}</h3>
-            <input type="text" id="tempNomeGrupo" placeholder="Ex: Fundo XPTO" value="${escaparHtml(valorInicial)}" style="background: var(--bg-dark); color: var(--text-main); border: 1px solid var(--border-color); padding: 12px; border-radius: 4px; margin: 15px 0;">
-            <div class="modal-actions">
-                <button class="btn-upload" id="btnSalvarNomeGrupo">Salvar</button>
-                <button class="btn-upload danger" id="btnCancelarNomeGrupo">Cancelar</button>
-            </div>
-        </div>`;
-    document.body.appendChild(dialog);
-    const input = document.getElementById('tempNomeGrupo');
-    input.focus();
-    input.select();
-
-    const fechar = () => dialog.remove();
-    const salvar = () => {
-        const nome = input.value.trim().replace(/\s+/g, ' ');
-        if (!nome) return alert("Digite um nome para a pasta.");
-        if (aoConfirmar(nome) !== false) fechar();
-    };
-    document.getElementById('btnSalvarNomeGrupo').onclick = salvar;
-    document.getElementById('btnCancelarNomeGrupo').onclick = fechar;
-    input.addEventListener('keydown', e => {
-        if (e.key === 'Enter') salvar();
-        if (e.key === 'Escape') fechar();
-    });
+    pedirTexto(titulo, valorInicial, aoConfirmar, { placeholder: "Ex: Fundo XPTO" });
 }
 
 function criarGrupo(cat) {
     pedirNomeGrupo(`Nova pasta em ${cat}`, "", (nome) => {
         if (!globalGrupos[cat]) globalGrupos[cat] = [];
-        if (globalGrupos[cat].includes(nome)) { alert("Já existe uma pasta com esse nome nesta classe."); return false; }
+        if (globalGrupos[cat].includes(nome)) { mostrarAviso("Já existe uma pasta com esse nome nesta classe.", 'alerta'); return false; }
         globalGrupos[cat].push(nome);
         gruposAbertos.add(chaveGrupo(cat, nome));
         rerenderizarMantendoTela();
@@ -174,7 +143,7 @@ function renomearGrupo(cat, antigo) {
     pedirNomeGrupo("Renomear pasta", antigo, (novo) => {
         if (novo === antigo) return;
         const lista = globalGrupos[cat] || [];
-        if (lista.includes(novo)) { alert("Já existe uma pasta com esse nome nesta classe."); return false; }
+        if (lista.includes(novo)) { mostrarAviso("Já existe uma pasta com esse nome nesta classe.", 'alerta'); return false; }
         lista[lista.indexOf(antigo)] = novo;
         (globalDetalheMap[cat]?.assets || []).forEach(a => { if (a.grupo === antigo) a.grupo = novo; });
         const memoria = globalMemoriaGrupos[cat] || {};
@@ -184,8 +153,8 @@ function renomearGrupo(cat, antigo) {
     });
 }
 
-function desfazerGrupo(cat, nome) {
-    if (!confirm(`Desfazer a pasta "${nome}"?\nOs ativos continuam na carteira, só saem da pasta.`)) return;
+async function desfazerGrupo(cat, nome) {
+    if (!await confirmar("Desfazer pasta", `Desfazer a pasta "${nome}"?\nOs ativos continuam na carteira, só saem da pasta.`, "Desfazer")) return;
     globalGrupos[cat] = (globalGrupos[cat] || []).filter(g => g !== nome);
     (globalDetalheMap[cat]?.assets || []).forEach(a => { if (a.grupo === nome) delete a.grupo; });
     const memoria = globalMemoriaGrupos[cat] || {};
