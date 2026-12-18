@@ -21,6 +21,7 @@ function cabecalhoClasse(titulo, totalFormatado, rotulo = "Total na classe") {
         <div class="cab-classe">
             <h3>${titulo}</h3>
             <div class="cab-classe-lado">
+                <button type="button" class="btn-copiar btn-calc" onclick="abrirCalculadora('${textoParaOnclick(titulo)}')" title="Calcular quanto aportar para levar ativos a uma meta">🧮 Calculadora</button>
                 <button type="button" class="btn-copiar" onclick="copiarTabela(this)" title="Copiar a lista de ativos para colar no Excel">📋 Copiar</button>
                 <div class="cab-classe-total"><span>${rotulo}</span><strong>${totalFormatado}</strong></div>
             </div>
