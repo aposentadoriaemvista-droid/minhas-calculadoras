@@ -86,12 +86,14 @@ function renderizarAbaPadrao(cat, dadosCat, tabEl) {
 // ---- FIIs ----
 
 function renderizarAbaFII(cat, dadosCat, tabEl) {
-    const resumoGestoras = {};
+    const resumoGestoras = {}, resumoSetores = {};
     const resumoComposicao = { "IPCA": 0, "CDI": 0, "FOF": 0, "EQUITY": 0, "Outros": 0 };
 
     dadosCat.assets.forEach(a => {
         const gestora = a.extras?.gestora && a.extras.gestora !== "-" ? a.extras.gestora : "Outras";
         resumoGestoras[gestora] = (resumoGestoras[gestora] || 0) + a.valor;
+        const setor = setorDoFII(a);
+        resumoSetores[setor] = (resumoSetores[setor] || 0) + a.valor;
         const c = a.extras?.comp;
         if (c) {
             resumoComposicao.IPCA += a.valor * c.ipca / 100;
@@ -107,6 +109,7 @@ function renderizarAbaFII(cat, dadosCat, tabEl) {
 
     const topo = `
         <div class="painel-graficos">
+            ${cartaoGrafico("Exposição por Setor", `<canvas id="canvasSetorFII"></canvas>`, PALETA.azul)}
             ${cartaoGrafico("Exposição por Gestora", `<canvas id="chartGestoras"></canvas>`, PALETA.petroleo)}
             ${cartaoGrafico("Composição Estratégica", `<canvas id="chartExposicaoFII"></canvas>`, PALETA.dourado)}
         </div>`;
@@ -122,7 +125,7 @@ function renderizarAbaFII(cat, dadosCat, tabEl) {
         <tr>
             <td><strong>${escaparHtml(a.nome)}</strong>${etiquetaOrigem(a)}</td>
             <td><span class="badge badge-sub">${escaparHtml(a.sub)}</span></td>
-            <td class="texto-mudo">${escaparHtml(a.extras?.classeFii || '-')}</td>
+            <td><div class="celula-editavel"><span class="badge badge-setor">${escaparHtml(setorDoFII(a))}</span>${btnIcone('✏️', 'Editar setor', `editarSetorFII('${cat}', ${index})`)}</div></td>
             <td class="texto-mudo">${escaparHtml(a.extras?.gestora || '-')}</td>
             <td><div class="celula-editavel"><div class="tags">${etiquetasComp(a.extras?.comp)}</div>${btnIcone('✏️', 'Editar composição', `editarComposicaoFII('${cat}', ${index})`)}</div></td>
             <td class="col-valor">${formatarReais(a.valor)}</td>
@@ -131,13 +134,33 @@ function renderizarAbaFII(cat, dadosCat, tabEl) {
         </tr>`);
 
     tabEl.innerHTML = htmlTabelaBase(cat, formatarReais(dadosCat.total),
-        `<th>Ativo</th><th>Subclasse</th><th>Classe</th><th>Gestora</th><th>Composição</th><th class="col-valor">Valor (R$)</th><th class="col-perc">Peso</th><th class="col-acao">Ação</th>`,
+        `<th>Ativo</th><th>Subclasse</th><th>Setor</th><th>Gestora</th><th>Composição</th><th class="col-valor">Valor (R$)</th><th class="col-perc">Peso</th><th class="col-acao">Ação</th>`,
         linhas, topo);
 
+    if (chartSetorFII) chartSetorFII.destroy();
+    chartSetorFII = graficoRosca(document.getElementById('canvasSetorFII'), resumoSetores, CORES_GRAFICO, 'right');
     if (chartGestorasFII) chartGestorasFII.destroy();
     chartGestorasFII = graficoRosca(document.getElementById('chartGestoras'), resumoGestoras, CORES_GRAFICO, 'right');
     if (chartExposicaoFII) chartExposicaoFII.destroy();
     chartExposicaoFII = graficoRosca(document.getElementById('chartExposicaoFII'), resumoComposicao, [PALETA.dourado, PALETA.petroleo, PALETA.roxo, PALETA.azul, PALETA.cinza]);
+}
+
+// Setor do FII (Agro, Infra, Recebíveis...): vem da coluna "Classe Fiis" do glossário, guardado em extras.classeFii
+function setorDoFII(a) {
+    const s = (a.extras?.classeFii || '').toString().trim();
+    return s && s !== '-' ? s : 'Não Classificado';
+}
+
+function editarSetorFII(cat, index) {
+    const ativo = globalDetalheMap[cat].assets[index];
+    const atual = setorDoFII(ativo);
+    const usados = globalDetalheMap[cat].assets.map(setorDoFII).filter(s => s !== 'Não Classificado');
+    const opcoes = [...new Set([...SETORES_FII, ...usados])].sort((x, y) => x.localeCompare(y, 'pt-BR'));
+    pedirTexto("Setor do FII", atual === 'Não Classificado' ? '' : atual, (valor) => {
+        if (!ativo.extras) ativo.extras = {};
+        ativo.extras.classeFii = valor;
+        rerenderizarMantendoTela();
+    }, { subtitulo: `Fundo: ${ativo.nome}`, opcoes, placeholder: "Ex: Agro, Logística, Recebíveis" });
 }
 
 function editarComposicaoFII(cat, index) {
