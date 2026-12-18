@@ -81,7 +81,7 @@ async function gerarPDF() {
     // Mostra todas as abas por um instante para os gráficos terem tamanho real na foto
     const abas = document.querySelectorAll('.tab-content');
     abas.forEach(aba => aba.style.display = 'block');
-    [chartEstrategia, chartGestorasFII, chartExposicaoFII, chartAcoesRV, chartFundosRV, chartSetorGlobalRV, chartSetorGlobalRF, refChartFluxoAnual]
+    [chartEstrategia, chartSetorFII, chartGestorasFII, chartExposicaoFII, chartAcoesRV, chartFundosRV, chartSetorGlobalRV, chartSetorGlobalRF, refChartFluxoAnual]
         .forEach(g => { if (g) g.resize(); });
     await new Promise(r => setTimeout(r, 500));
 
@@ -133,7 +133,7 @@ async function gerarPDF() {
 
         // Uma página por classe
         const graficosDaClasse = {
-            "Fundos Imobiliários": [chartGestorasFII, chartExposicaoFII],
+            "Fundos Imobiliários": [chartSetorFII, chartGestorasFII, chartExposicaoFII],
             "Renda Variavel Brasil": [chartAcoesRV, chartFundosRV],
             "Renda Variavel Global": [chartSetorGlobalRV],
             "Renda Fixa Global": [chartSetorGlobalRF],

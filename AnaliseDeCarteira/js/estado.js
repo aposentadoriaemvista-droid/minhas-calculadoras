@@ -11,6 +11,11 @@ const SETORES = [
     "Industria", "Locadoras", "Metalurgia", "Mineração", "Papel e Celulose", "Petroleo Gas E Energia",
     "Sidelurgia", "Tecnologia", "Telecomunicação", "Varejo", "Varejo Turismo", "Alimentacao", "Tesouro", "Outros"
 ];
+// Setores de FII: sugestões ao editar (o glossário pode trazer outros, que também valem)
+const SETORES_FII = [
+    "Agro", "Infra", "Recebíveis", "Híbrido", "Logística", "Lajes Corporativas", "Shoppings", "Renda Urbana",
+    "Hospitalar", "Residencial", "Desenvolvimento", "Hotelaria", "FOF", "Tijolo", "Papel"
+];
 const REGIOES = ["América do Norte", "América Latina", "Europa", "África", "Ásia", "Oceania"];
 const PLANEJAMENTO_ITENS = {
     seguro_vida: "Seguro de Vida", previdencia: "Previdência", seguro_auto: "Seguro Auto",
@@ -35,6 +40,7 @@ let contaAtual = null;            // número da conta do cliente aberto
 let chartEstrategia = null;
 let chartSubclasses = null;
 let chartGestorasFII = null;
+let chartSetorFII = null;
 let chartSetorGlobalRV = null;
 let chartSetorGlobalRF = null;
 let chartAcoesRV = null;
