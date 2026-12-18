@@ -1,8 +1,8 @@
-// Calculadora de aporte por ativo: o usuário escolhe ativos, uma meta (% ou R$) e, se quiser, o aporte.
+// Calculadora de aporte por ativo: o usuário escolhe ativos, a meta de cada um (% ou R$, com uma meta padrão) e, se quiser, o aporte.
 // Sem aporte: diz quanto precisa investir. Com aporte: diz como dividir e avisa se sobra ou falta.
 // Só considera compras; quem já passou da meta não recebe nada e aparece com aviso.
 
-const estadoCalculadora = {}; // últimas escolhas por classe: { ativos: [], meta, tipoMeta, aporte }
+const estadoCalculadora = {}; // últimas escolhas por classe: { ativos: [{ nome, meta }], meta (padrão), tipoMeta, aporte }
 
 function normalizarNomeAtivo(nome) {
     return (nome || "").toString().trim().toUpperCase().replace(/\s+/g, ' ');
@@ -20,12 +20,27 @@ function lerNumeroCalc(texto) {
 
 // ---- Matemática ----
 
-// Divide "dinheiro" entre os valores, sempre subindo primeiro quem está mais baixo, sem passar de "teto".
-// Devolve o nível que todos os que receberam atingem.
-function nivelDeEnchimento(valores, dinheiro, teto) {
-    const custo = (nivel) => valores.reduce((s, v) => s + Math.max(0, nivel - v), 0);
-    if (custo(teto) <= dinheiro) return teto;
-    let baixo = Math.min(...valores), alto = teto;
+// Quanto é preciso investir para que cada ativo chegue à sua fração p[i] de uma base que também cresce
+// com o investimento. Quem já está acima da própria meta fica de fora. Supõe soma das metas < 100%.
+function necessarioParaPercentual(valores, ps, base) {
+    let ativos = valores.map((v, i) => i);
+    for (let volta = 0; volta <= valores.length; volta++) {
+        if (!ativos.length) return 0;
+        const somaP = ativos.reduce((s, i) => s + ps[i], 0);
+        const somaV = ativos.reduce((s, i) => s + valores[i], 0);
+        const total = (somaP * base - somaV) / (1 - somaP);
+        const acima = ativos.filter(i => valores[i] > ps[i] * (base + total) + 0.005);
+        if (!acima.length) return Math.max(0, total);
+        ativos = ativos.filter(i => !acima.includes(i));
+    }
+    return 0;
+}
+
+// Aporte curto: acha a fração λ (0 a 1) em que todos sobem juntos até λ × a própria meta, gastando "dinheiro".
+function fracaoDeEnchimento(valores, alvos, dinheiro) {
+    const custo = (l) => valores.reduce((s, v, i) => s + Math.max(0, l * alvos[i] - v), 0);
+    if (custo(1) <= dinheiro) return 1;
+    let baixo = 0, alto = 1;
     for (let i = 0; i < 80; i++) {
         const meio = (baixo + alto) / 2;
         if (custo(meio) > dinheiro) alto = meio; else baixo = meio;
@@ -33,60 +48,44 @@ function nivelDeEnchimento(valores, dinheiro, teto) {
     return baixo;
 }
 
-// Quanto é preciso investir para que todos os ativos escolhidos cheguem a "p" (fração) de uma base que
-// também cresce com o investimento. Quem já está acima fica de fora.
-function necessarioParaPercentual(valores, base, p) {
-    let ativos = valores.map((v, i) => i);
-    for (let volta = 0; volta < valores.length + 1; volta++) {
-        const k = ativos.length;
-        if (k === 0) return { total: 0, impossivel: false };
-        if (k * p >= 1) return { total: Infinity, impossivel: true };
-        const somaV = ativos.reduce((s, i) => s + valores[i], 0);
-        const total = (k * p * base - somaV) / (1 - k * p);
-        const acima = ativos.filter(i => valores[i] > p * (base + total) + 0.005);
-        if (!acima.length) return { total: Math.max(0, total), impossivel: false };
-        ativos = ativos.filter(i => !acima.includes(i));
-    }
-    return { total: 0, impossivel: false };
+function textoMeta(meta, tipoMeta) {
+    return tipoMeta === 'reais' ? formatarReais(meta) : `${formatarPerc(meta, 2)}%`;
 }
 
-function calcularMetaAtivos({ itens, totalClasse, totalCarteira, tipoMeta, meta, aporte }) {
+// itens: [{ nome, valor, meta, novo? }]; meta em % (tipo classe/carteira) ou em R$ (tipo reais), uma por ativo
+function calcularMetaAtivos({ itens, totalClasse, totalCarteira, tipoMeta, aporte }) {
     const avisos = [];
     const valores = itens.map(it => it.valor);
     const usaCarteira = tipoMeta === 'carteira';
+    const emReais = tipoMeta === 'reais';
     const base = usaCarteira ? totalCarteira : totalClasse;
-    const p = meta / 100;
+    const ps = itens.map(it => it.meta / 100);
+    const temAporte = aporte !== null && aporte > 0;
 
-    // 1. Quanto seria preciso para bater a meta em todos
-    let necessario;
-    if (tipoMeta === 'reais') {
-        necessario = valores.reduce((s, v) => s + Math.max(0, meta - v), 0);
-    } else {
-        const r = necessarioParaPercentual(valores, base, p);
-        if (r.impossivel) {
-            const k = valores.filter(v => v < p * base).length || itens.length;
-            avisos.push({ tipo: 'erro', texto: `Impossível: ${k} ativo(s) com ${formatarPerc(meta, 2)}% cada somam ${formatarPerc(k * meta, 1)}%, mais de 100% da ${usaCarteira ? 'carteira' : 'classe'}. Diminua a meta ou a quantidade de ativos.` });
-            return { linhas: [], necessario: Infinity, investido: 0, avisos, base, usaCarteira };
+    if (!emReais) {
+        const somaMetas = itens.reduce((s, it) => s + it.meta, 0);
+        if (somaMetas >= 100) {
+            avisos.push({ tipo: 'erro', texto: `Impossível: as metas somam ${formatarPerc(somaMetas, 2)}%, 100% ou mais da ${usaCarteira ? 'carteira' : 'classe'}. Diminua as metas ou a quantidade de ativos.` });
+            return { linhas: [], necessario: Infinity, investido: 0, avisos, usaCarteira };
         }
-        necessario = r.total;
     }
+
+    // 1. Mínimo para bater todas as metas (sem aporte informado é a resposta)
+    const minimo = emReais
+        ? valores.reduce((s, v, i) => s + Math.max(0, itens[i].meta - v), 0)
+        : necessarioParaPercentual(valores, ps, base);
 
     // 2. Com aporte, ele entra todo nesta classe (e na carteira): a meta em % vale sobre o total já com o aporte,
     //    e o que sobrar fica para os outros ativos da classe.
-    const temAporte = aporte !== null && aporte > 0;
-    const minimoSemAporte = necessario;
-    const baseFinal = base + (temAporte ? aporte : necessario);
-    if (temAporte && tipoMeta !== 'reais') {
-        necessario = valores.reduce((s, v) => s + Math.max(0, p * baseFinal - v), 0);
-    }
-    const investir = temAporte ? Math.min(aporte, necessario) : necessario;
-
-    // 3. Nível que cada ativo atinge (se o aporte não basta, sobe primeiro quem está mais longe)
-    const teto = tipoMeta === 'reais' ? meta : p * baseFinal;
-    const nivel = investir >= necessario - 0.005 ? teto : nivelDeEnchimento(valores, investir, teto);
-
+    const baseFinal = base + (temAporte ? aporte : minimo);
+    const alvos = itens.map((it, i) => emReais ? it.meta : ps[i] * baseFinal);
+    const necessarioComAporte = valores.reduce((s, v, i) => s + Math.max(0, alvos[i] - v), 0);
+    const curto = temAporte && aporte < necessarioComAporte - 0.005;
+    const investir = temAporte ? Math.min(aporte, necessarioComAporte) : minimo;
+    const fracao = curto ? fracaoDeEnchimento(valores, alvos, aporte) : 1;
     // Aporte curto: o número que importa é o mínimo para bater a meta (o total cresce junto com o investimento)
-    if (temAporte && investir < necessario - 0.005) necessario = minimoSemAporte;
+    const necessario = !temAporte || curto ? minimo : necessarioComAporte;
+
     const entra = temAporte ? aporte : investir;
     const totalClasseFinal = totalClasse + entra;
     const totalCarteiraFinal = totalCarteira + entra;
@@ -95,19 +94,19 @@ function calcularMetaAtivos({ itens, totalClasse, totalCarteira, tipoMeta, meta,
         return b > 0 ? v / b * 100 : 0;
     };
 
-    const linhas = itens.map(it => {
-        const comprar = Math.max(0, nivel - it.valor);
+    const linhas = itens.map((it, i) => {
+        const alvo = alvos[i];
+        const comprar = Math.max(0, fracao * alvo - it.valor);
         const depois = it.valor + comprar;
-        const alvoValor = tipoMeta === 'reais' ? meta : p * baseFinal;
         let situacao;
-        if (it.valor > alvoValor + 0.005) situacao = { tipo: 'acima', excesso: it.valor - alvoValor };
-        else if (comprar < 0.005) situacao = { tipo: 'ok' };
-        else if (depois < alvoValor - 0.5) situacao = { tipo: 'parcial', faltam: alvoValor - depois };
+        if (it.valor > alvo + 0.005) situacao = { tipo: 'acima', excesso: it.valor - alvo };
+        else if (comprar < 0.005 && depois >= alvo - 0.5) situacao = { tipo: 'ok' };
+        else if (depois < alvo - 0.5) situacao = { tipo: 'parcial', faltam: alvo - depois };
         else situacao = { tipo: 'compra' };
         return { ...it, comprar, depois, pesoAntes: pesoNaBase(it.valor, false), pesoDepois: pesoNaBase(depois, true), situacao };
     });
 
-    // 4. Avisos
+    // 3. Avisos
     const novos = itens.filter(it => it.novo);
     if (novos.length) avisos.push({ tipo: 'info', texto: `${novos.map(n => n.nome).join(', ')} não ${novos.length > 1 ? 'estão' : 'está'} na carteira: ${novos.length > 1 ? 'entraram' : 'entrou'} no cálculo como ativo novo, com R$ 0 hoje.` });
 
@@ -118,20 +117,18 @@ function calcularMetaAtivos({ itens, totalClasse, totalCarteira, tipoMeta, meta,
     }
 
     if (!temAporte) {
-        if (necessario > 0) avisos.push({ tipo: 'sucesso', texto: `Para bater a meta você precisa investir ${formatarReais(necessario)}.` });
-    } else if (aporte >= necessario - 0.005) {
-        const sobra = aporte - necessario;
-        if (necessario < 0.005) avisos.push({ tipo: 'sucesso', texto: `Nenhum ativo escolhido fica abaixo da meta: o aporte de ${formatarReais(aporte)} fica todo para os outros ativos.` });
-        else if (sobra > 0.005) avisos.push({ tipo: 'sucesso', texto: `O aporte é suficiente. Vão ${formatarReais(necessario)} para os ativos escolhidos e sobram ${formatarReais(sobra)} para os outros ativos da classe. As porcentagens já contam com o aporte inteiro entrando na classe.` });
-        else avisos.push({ tipo: 'sucesso', texto: `O aporte é exatamente o necessário para bater a meta.` });
-        if (tipoMeta !== 'reais' && sobra > 0.005 && minimoSemAporte > 0.005) avisos.push({ tipo: 'info', texto: `Se o aporte fosse só para esses ativos, sem entrar mais nada na classe, bastariam ${formatarReais(minimoSemAporte)}.` });
+        if (necessario > 0.005) avisos.push({ tipo: 'sucesso', texto: `Para bater as metas você precisa investir ${formatarReais(necessario)}.` });
+    } else if (!curto) {
+        const sobra = aporte - necessarioComAporte;
+        if (necessarioComAporte < 0.005) avisos.push({ tipo: 'sucesso', texto: `Nenhum ativo escolhido fica abaixo da meta: o aporte de ${formatarReais(aporte)} fica todo para os outros ativos.` });
+        else if (sobra > 0.005) avisos.push({ tipo: 'sucesso', texto: `O aporte é suficiente. Vão ${formatarReais(necessarioComAporte)} para os ativos escolhidos e sobram ${formatarReais(sobra)} para os outros ativos da classe. As porcentagens já contam com o aporte inteiro entrando na classe.` });
+        else avisos.push({ tipo: 'sucesso', texto: `O aporte é exatamente o necessário para bater as metas.` });
+        if (!emReais && sobra > 0.005 && minimo > 0.005) avisos.push({ tipo: 'info', texto: `Se o aporte fosse só para esses ativos, sem entrar mais nada na classe, bastariam ${formatarReais(minimo)}.` });
     } else {
-        const falta = necessario - aporte;
-        const nivelTxt = tipoMeta === 'reais' ? formatarReais(nivel) : `${formatarPerc(pesoNaBase(nivel, true), 2)}%`;
-        avisos.push({ tipo: 'alerta', texto: `O aporte não basta. Para bater a meta seriam ${formatarReais(necessario)}, faltam ${formatarReais(falta)}. Com ${formatarReais(aporte)}, os ativos mais abaixo sobem primeiro e chegam a ${nivelTxt}.` });
+        avisos.push({ tipo: 'alerta', texto: `O aporte não basta. Para bater as metas seriam ${formatarReais(minimo)}, faltam ${formatarReais(minimo - aporte)}. Com ${formatarReais(aporte)}, o dinheiro vai primeiro para quem está mais longe da própria meta: todos ficam com pelo menos ${formatarPerc(fracao * 100, 0)}% da meta de cada um.` });
     }
 
-    return { linhas, necessario, investido: investir, avisos, base, usaCarteira, totalClasseFinal, totalCarteiraFinal };
+    return { linhas, necessario, investido: investir, avisos, usaCarteira, totalClasseFinal, totalCarteiraFinal };
 }
 
 // ---- Janela ----
@@ -140,12 +137,32 @@ function ativosDaClasse(cat) {
     return globalDetalheMap[cat]?.assets || [];
 }
 
+// Separa o texto digitado em pedidos { nome, meta }. Aceita "VALE3, FLRY3", "VALE3 2,6; FLRY3 3",
+// "VALE3 = 2,6" e uma linha por ativo. A vírgula só separa ativos quando vem antes de uma letra (2,6 é número).
+function lerPedidosCalc(texto, acharAtivo) {
+    const pedidos = [];
+    (texto || "").split(/[;\n]+|,(?=\s*[A-Za-zÀ-ú])/).map(s => s.trim()).filter(Boolean).forEach(parte => {
+        if (acharAtivo(parte)) return pedidos.push({ nome: parte, meta: '' });
+        const m = parte.match(/^(.*?)\s*[\s:=]\s*(\d[\d.,]*)\s*%?$/);
+        if (m && m[1].trim() && !/^\d/.test(m[1].trim())) return pedidos.push({ nome: m[1].trim(), meta: m[2] });
+        // "VALE3 FLRY3" separados por espaço: aceita se cada pedaço for um ativo da aba ou parecer um código
+        const pedacos = parte.split(/\s+/);
+        if (pedacos.length > 1 && pedacos.every(p => acharAtivo(p) || /^[A-Z]{4}\d{1,2}$/i.test(p))) {
+            pedacos.forEach(p => pedidos.push({ nome: p, meta: '' }));
+        } else {
+            pedidos.push({ nome: parte, meta: '' });
+        }
+    });
+    return pedidos;
+}
+
 function abrirCalculadora(cat) {
     const dadosCat = globalDetalheMap[cat];
     if (!dadosCat || !dadosCat.assets?.length) return mostrarAviso("Carregue uma carteira com ativos nesta aba antes de usar a calculadora.", 'alerta');
 
     const salvo = estadoCalculadora[cat] || { ativos: [], meta: '', tipoMeta: 'classe', aporte: '' };
-    const escolhidos = [...salvo.ativos];
+    // escolhidos: [{ nome, meta }] (meta em texto, vazia = usa a meta padrão)
+    const escolhidos = salvo.ativos.map(a => typeof a === 'string' ? { nome: a, meta: '' } : { ...a });
     const ativos = ativosDaClasse(cat);
     const ehRV = cat === "Renda Variavel Brasil";
     const grupos = (globalGrupos[cat] || []).filter(g => ativos.some(a => a.grupo === g));
@@ -166,22 +183,22 @@ function abrirCalculadora(cat) {
     dialog.innerHTML = `
         <div class="modal-content modal-calc">
             <h3>🧮 Calculadora de aporte · ${escaparHtml(cat)}</h3>
-            <p class="modal-texto">Escolha os ativos e a meta. Deixe o aporte vazio para saber quanto precisa investir, ou informe o aporte para ver como dividir.</p>
+            <p class="modal-texto">Escolha os ativos e a meta de cada um. Quem ficar sem meta própria usa a meta padrão. Deixe o aporte vazio para saber quanto precisa investir, ou informe o aporte para ver como dividir.</p>
 
             <div>
                 <span class="rotulo-campo">Ativos</span>
-                <div class="calc-chips" id="calcChips"></div>
                 <div class="calc-linha-add">
-                    <input type="text" id="calcNomeAtivo" list="calcListaAtivos" placeholder="Digite o ativo e Enter (ex: VALE3, FLRY3)" autocomplete="off">
+                    <input type="text" id="calcNomeAtivo" list="calcListaAtivos" placeholder="Ativo e meta, ex: VALE3 2,6; FLRY3 3 (Enter)" autocomplete="off">
                     <button type="button" class="btn-upload secondary calc-btn-add" id="calcAdd">＋ Adicionar</button>
                 </div>
                 <datalist id="calcListaAtivos">${ativos.map(a => `<option value="${escaparHtml(a.nome)}">`).join('')}</datalist>
                 <div class="calc-atalhos">${atalhos}</div>
+                <div class="calc-lista" id="calcLista"></div>
             </div>
 
             <div class="grade-2">
                 <div>
-                    <span class="rotulo-campo">Meta</span>
+                    <span class="rotulo-campo">Meta padrão (para quem ficar sem meta)</span>
                     <div class="linha-campos">
                         <input type="text" inputmode="decimal" id="calcMeta" placeholder="ex: 2,6" value="${escaparHtml(salvo.meta)}">
                         <select id="calcTipoMeta">
@@ -209,57 +226,82 @@ function abrirCalculadora(cat) {
     const $ = (id) => dialog.querySelector('#' + id);
     $('calcTipoMeta').value = salvo.tipoMeta;
 
-    const desenharChips = () => {
-        $('calcChips').innerHTML = escolhidos.length
-            ? escolhidos.map((n, i) => `<span class="calc-chip">${escaparHtml(n)}<button type="button" data-tirar="${i}" title="Tirar">×</button></span>`).join('')
-            : `<span class="texto-vazio">Nenhum ativo escolhido.</span>`;
-    };
-
     const acharAtivo = (txt) => ativos.find(a => normalizarNomeAtivo(a.nome) === normalizarNomeAtivo(txt));
+    const acharEscolhido = (nome) => escolhidos.find(e => normalizarNomeAtivo(e.nome) === normalizarNomeAtivo(nome));
 
-    const adicionar = (texto) => {
-        const partes = (texto || "").split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
-        partes.forEach(parte => {
-            // "VALE3 FLRY3" separados por espaço: aceita se cada pedaço for um ativo da aba
-            let nomes = [parte];
-            if (!acharAtivo(parte) && parte.includes(' ')) {
-                const pedacos = parte.split(/\s+/);
-                if (pedacos.every(p => acharAtivo(p) || /^[A-Z]{4}\d{1,2}$/i.test(p))) nomes = pedacos;
-            }
-            nomes.forEach(nome => {
-                const real = acharAtivo(nome)?.nome || nome.toUpperCase();
-                if (!escolhidos.some(e => normalizarNomeAtivo(e) === normalizarNomeAtivo(real))) escolhidos.push(real);
-            });
-        });
-        desenharChips();
+    const desenharLista = () => {
+        const tipo = $('calcTipoMeta').value;
+        const usaCarteira = tipo === 'carteira';
+        const base = usaCarteira ? (totalPatrimonio || dadosCat.total) : dadosCat.total;
+        const sufixo = tipo === 'reais' ? 'R$' : '%';
+        const padrao = $('calcMeta').value.trim();
+        if (!escolhidos.length) {
+            $('calcLista').innerHTML = `<span class="texto-vazio">Nenhum ativo escolhido.</span>`;
+            return;
+        }
+        $('calcLista').innerHTML = `
+            <div class="calc-lista-cab"><span>Ativo</span><span class="text-right">Hoje</span><span class="text-right">Hoje ${usaCarteira ? '% carteira' : '% classe'}</span><span>Meta (${sufixo})</span><span></span></div>
+            ${escolhidos.map((e, i) => {
+                const a = acharAtivo(e.nome);
+                const valor = a ? (a.valor || 0) : 0;
+                return `
+                <div class="calc-lista-linha">
+                    <span class="calc-lista-nome"><strong>${escaparHtml(e.nome)}</strong>${a ? '' : ' <span class="tag-origem tag-manual">novo</span>'}</span>
+                    <span class="text-right texto-mudo">${formatarReais(valor)}</span>
+                    <span class="text-right texto-mudo">${formatarPerc(base > 0 ? valor / base * 100 : 0, 2)}%</span>
+                    <input type="text" inputmode="decimal" class="calc-meta-ativo" data-i="${i}" value="${escaparHtml(e.meta)}" placeholder="${padrao ? escaparHtml(padrao) + ' (padrão)' : 'padrão'}">
+                    <button type="button" class="btn-delete" data-tirar="${i}" title="Tirar da lista">×</button>
+                </div>`;
+            }).join('')}`;
     };
 
-    const usarLista = (lista) => {
-        lista.forEach(a => { if (!escolhidos.includes(a.nome)) escolhidos.push(a.nome); });
-        desenharChips();
+    const incluir = (nome, meta = '') => {
+        const real = acharAtivo(nome)?.nome || nome.toUpperCase();
+        const ja = acharEscolhido(real);
+        if (ja) { if (meta) ja.meta = meta; }
+        else escolhidos.push({ nome: real, meta });
     };
 
-    $('calcChips').addEventListener('click', (e) => {
+    const usarLista = (lista) => { lista.forEach(a => incluir(a.nome)); desenharLista(); };
+
+    $('calcLista').addEventListener('click', (e) => {
         const i = e.target.dataset?.tirar;
-        if (i !== undefined) { escolhidos.splice(Number(i), 1); desenharChips(); }
+        if (i !== undefined) { escolhidos.splice(Number(i), 1); desenharLista(); }
     });
+    $('calcLista').addEventListener('input', (e) => {
+        if (e.target.classList.contains('calc-meta-ativo')) escolhidos[Number(e.target.dataset.i)].meta = e.target.value;
+    });
+    $('calcLista').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.classList.contains('calc-meta-ativo')) calcular();
+    });
+    $('calcTipoMeta').addEventListener('change', desenharLista);
+    $('calcMeta').addEventListener('input', () => {
+        const padrao = $('calcMeta').value.trim();
+        dialog.querySelectorAll('.calc-meta-ativo').forEach(inp => inp.placeholder = padrao ? `${padrao} (padrão)` : 'padrão');
+    });
+
     dialog.querySelector('.calc-atalhos').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-atalho]');
         if (!btn) return;
         const tipo = btn.dataset.atalho;
-        if (tipo === 'limpar') { escolhidos.length = 0; desenharChips(); }
+        if (tipo === 'limpar') { escolhidos.length = 0; desenharLista(); }
         else if (tipo === 'todos') usarLista(ativos);
         else if (tipo === 'acoes') usarLista(ativos.filter(a => !ehFundoRV(a.nome)));
         else if (tipo === 'fundos') usarLista(ativos.filter(a => ehFundoRV(a.nome)));
         else if (tipo === 'grupo') usarLista(ativos.filter(a => a.grupo === btn.dataset.grupo));
     });
 
-    const addDoCampo = () => { adicionar($('calcNomeAtivo').value); $('calcNomeAtivo').value = ''; $('calcNomeAtivo').focus(); };
+    const addDoCampo = () => {
+        lerPedidosCalc($('calcNomeAtivo').value, acharAtivo).forEach(p => incluir(p.nome, p.meta));
+        desenharLista();
+        $('calcNomeAtivo').value = '';
+        $('calcNomeAtivo').focus();
+    };
     $('calcAdd').onclick = addDoCampo;
     $('calcNomeAtivo').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addDoCampo(); } });
 
     const fechar = () => {
-        estadoCalculadora[cat] = { ativos: [...escolhidos], meta: $('calcMeta').value, tipoMeta: $('calcTipoMeta').value, aporte: $('calcAporte').value };
+        estadoCalculadora[cat] = { ativos: escolhidos.map(e => ({ ...e })), meta: $('calcMeta').value, tipoMeta: $('calcTipoMeta').value, aporte: $('calcAporte').value };
         document.removeEventListener('keydown', teclas);
         dialog.remove();
     };
@@ -268,33 +310,42 @@ function abrirCalculadora(cat) {
     $('calcFechar').onclick = fechar;
     dialog.addEventListener('mousedown', (e) => { if (e.target === dialog) fechar(); });
 
-    const calcular = () => {
+    const calcular = (silencioso = false) => {
+        const avisar = (msg) => { if (!silencioso) mostrarAviso(msg, 'alerta'); };
         if ($('calcNomeAtivo').value.trim()) addDoCampo();
-        if (!escolhidos.length) return mostrarAviso("Escolha pelo menos um ativo.", 'alerta');
-        const meta = lerNumeroCalc($('calcMeta').value);
+        if (!escolhidos.length) return avisar("Escolha pelo menos um ativo.");
         const tipoMeta = $('calcTipoMeta').value;
-        if (meta === null || meta <= 0) return mostrarAviso("Informe a meta (ex: 2,6 para 2,6% ou 5000 para R$ 5.000).", 'alerta');
-        if (tipoMeta !== 'reais' && meta >= 100) return mostrarAviso("A meta em % precisa ser menor que 100.", 'alerta');
+        const padraoTxt = $('calcMeta').value.trim();
+        const padrao = padraoTxt ? lerNumeroCalc(padraoTxt) : null;
+        if (padraoTxt && (padrao === null || padrao <= 0)) return avisar("A meta padrão não é um número válido.");
+
+        const itens = [];
+        for (const e of escolhidos) {
+            const propria = e.meta.trim() ? lerNumeroCalc(e.meta) : null;
+            if (e.meta.trim() && (propria === null || propria <= 0)) return avisar(`A meta de ${e.nome} não é um número válido.`);
+            const meta = propria ?? padrao;
+            if (meta === null) return avisar(`Falta a meta de ${e.nome}. Preencha a meta dele ou a meta padrão.`);
+            if (tipoMeta !== 'reais' && meta >= 100) return avisar(`A meta de ${e.nome} precisa ser menor que 100%.`);
+            const a = acharAtivo(e.nome);
+            itens.push({ nome: a ? a.nome : e.nome, valor: a ? (a.valor || 0) : 0, novo: !a, meta });
+        }
+
         const aporteTxt = $('calcAporte').value.trim();
         const aporte = aporteTxt ? lerNumeroCalc(aporteTxt) : null;
-        if (aporteTxt && (aporte === null || aporte < 0)) return mostrarAviso("O aporte não é um número válido.", 'alerta');
+        if (aporteTxt && (aporte === null || aporte < 0)) return avisar("O aporte não é um número válido.");
 
-        const itens = escolhidos.map(nome => {
-            const a = acharAtivo(nome);
-            return { nome: a ? a.nome : nome, valor: a ? (a.valor || 0) : 0, novo: !a };
-        });
-        const r = calcularMetaAtivos({ itens, totalClasse: dadosCat.total || 0, totalCarteira: totalPatrimonio || dadosCat.total || 0, tipoMeta, meta, aporte });
-        $('calcResultado').innerHTML = htmlResultadoCalc(cat, r, { tipoMeta, meta, aporte });
+        const r = calcularMetaAtivos({ itens, totalClasse: dadosCat.total || 0, totalCarteira: totalPatrimonio || dadosCat.total || 0, tipoMeta, aporte });
+        $('calcResultado').innerHTML = htmlResultadoCalc(cat, r, { tipoMeta, aporte });
     };
-    $('calcCalcular').onclick = calcular;
+    $('calcCalcular').onclick = () => calcular();
     ['calcMeta', 'calcAporte'].forEach(id => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') calcular(); }));
 
-    desenharChips();
-    if (escolhidos.length && salvo.meta) calcular();
+    desenharLista();
+    if (escolhidos.length) calcular(true);
     $('calcNomeAtivo').focus();
 }
 
-function htmlResultadoCalc(cat, r, { tipoMeta, meta, aporte }) {
+function htmlResultadoCalc(cat, r, { tipoMeta, aporte }) {
     const icones = { sucesso: '✅', alerta: '⚠️', erro: '⛔', info: 'ℹ️' };
     const avisosHtml = r.avisos.map(a => `<div class="calc-aviso calc-aviso-${a.tipo}"><span>${icones[a.tipo] || ''}</span><span>${escaparHtml(a.texto)}</span></div>`).join('');
     if (!r.linhas.length) return `<div class="calc-resultado">${avisosHtml}</div>`;
@@ -302,7 +353,8 @@ function htmlResultadoCalc(cat, r, { tipoMeta, meta, aporte }) {
     const emDolar = CATEGORIAS_DOLAR.includes(cat);
     const usd = (v) => emDolar ? `<small>${formatarDolar(v / cotacaoDolarGlobal)}</small>` : '';
     const rotuloPeso = r.usaCarteira ? '% carteira' : '% classe';
-    const metaTxt = tipoMeta === 'reais' ? formatarReais(meta) : `${formatarPerc(meta, 2)}%`;
+    const metas = [...new Set(r.linhas.map(l => l.meta))];
+    const metaTxt = metas.length === 1 ? textoMeta(metas[0], tipoMeta) : 'Por ativo';
 
     const situacaoHtml = (s) => {
         if (s.tipo === 'acima') return `<span class="badge badge-venda" title="Precisaria vender ${formatarReais(s.excesso)} para ficar na meta">Acima da meta</span>`;
@@ -314,6 +366,7 @@ function htmlResultadoCalc(cat, r, { tipoMeta, meta, aporte }) {
     const linhas = r.linhas.map(l => `
         <tr>
             <td><strong>${escaparHtml(l.nome)}</strong>${l.novo ? ' <span class="tag-origem tag-manual">novo</span>' : ''}</td>
+            <td class="text-right calc-meta-col">${textoMeta(l.meta, tipoMeta)}</td>
             <td class="text-right">${formatarReais(l.valor)}</td>
             <td class="col-perc">${formatarPerc(l.pesoAntes, 2)}%</td>
             <td class="col-valor calc-comprar">${l.comprar > 0.005 ? formatarReais(l.comprar) : '-'}${l.comprar > 0.005 ? usd(l.comprar) : ''}</td>
@@ -341,9 +394,9 @@ function htmlResultadoCalc(cat, r, { tipoMeta, meta, aporte }) {
             </div>
             <div class="calc-tabela-rolagem">
                 <table class="data-table tabela-ativos">
-                    <thead><tr><th>Ativo</th><th class="text-right">Hoje (R$)</th><th class="col-perc">Hoje ${rotuloPeso}</th><th class="col-valor">Comprar (R$)</th><th class="text-right">Depois (R$)</th><th class="col-perc">Depois ${rotuloPeso}</th><th>Situação</th></tr></thead>
+                    <thead><tr><th>Ativo</th><th class="text-right">Meta</th><th class="text-right">Hoje (R$)</th><th class="col-perc">Hoje ${rotuloPeso}</th><th class="col-valor">Comprar (R$)</th><th class="text-right">Depois (R$)</th><th class="col-perc">Depois ${rotuloPeso}</th><th>Situação</th></tr></thead>
                     <tbody>${linhas}</tbody>
-                    <tfoot><tr><td><strong>Total</strong></td><td></td><td></td><td class="col-valor">${formatarReais(r.investido)}${usd(r.investido)}</td><td></td><td></td><td></td></tr></tfoot>
+                    <tfoot><tr><td><strong>Total</strong></td><td></td><td></td><td></td><td class="col-valor">${formatarReais(r.investido)}${usd(r.investido)}</td><td></td><td></td><td></td></tr></tfoot>
                 </table>
             </div>
             <p class="modal-texto calc-rodape">Total da classe depois: ${formatarReais(r.totalClasseFinal)} · Carteira depois: ${formatarReais(r.totalCarteiraFinal)}. A calculadora só compra; não sugere vendas.</p>
